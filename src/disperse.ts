@@ -7,8 +7,10 @@ dotenv.config();
 const RPC_URL = "https://rpc.testnet.fluent.xyz/";
 const CHAIN_ID = 20994;
 const CONTRACT_ADDRESS = "0x9Bd4fccC2909D1f04063Bb9A210Cb73c84009131";
-
 const PRIVATE_KEY = process.env.PRIVATE_KEY as string;
+
+// Max number of recipients per transaction
+const BATCH_SIZE = 250;
 
 if (!PRIVATE_KEY) {
   throw new Error("Missing PRIVATE_KEY in .env");
@@ -32,17 +34,23 @@ async function main() {
   const contract = new ethers.Contract(CONTRACT_ADDRESS, abi, wallet);
 
   const amountWei = ethers.parseEther(amountEth);
-  const totalValue = amountWei * BigInt(recipients.length);
 
-  console.log(`Sending ${amountEth} ETH to each of ${recipients.length} recipients...`);
+  console.log(`Sending ${amountEth} ETH to each of ${recipients.length} recipients in batches of ${BATCH_SIZE}...`);
 
-  const tx = await contract.disperse(recipients, amountWei, {
-    value: totalValue
-  });
+  for (let startIndex = 0; startIndex < recipients.length; startIndex += BATCH_SIZE) {
+    const batchRecipients = recipients.slice(startIndex, startIndex + BATCH_SIZE);
+    const batchValue = amountWei * BigInt(batchRecipients.length);
 
-  console.log("Transaction submitted: " + tx.hash);
-  await tx.wait();
-  console.log("Disperse complete");
+    console.log(`Submitting batch ${Math.floor(startIndex / BATCH_SIZE) + 1} with ${batchRecipients.length} recipients...`);
+    const tx = await contract.disperse(batchRecipients, amountWei, {
+      value: batchValue
+    });
+    console.log("Transaction submitted: " + tx.hash);
+    await tx.wait();
+    console.log("Batch complete");
+  }
+
+  console.log("All batches complete");
 }
 
 main().catch((err) => {
